@@ -11,6 +11,13 @@ router = APIRouter(prefix="/auth")
 
 @router.post("/register")
 def register(data: UserCreate, db: Session = Depends(get_db)):
+    # Only 'user' role can self-register; bank/auditor/admin must be added by an admin
+    allowed_self_register_roles = ["user"]
+    if data.role.lower() not in allowed_self_register_roles:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the 'user' role can self-register. Bank, auditor, and admin accounts must be created by an administrator."
+        )
     try:
         # Check if user already exists
         existing_user = db.query(User).filter(User.email == data.email).first()
@@ -81,3 +88,19 @@ def login(data: UserLogin, db: Session = Depends(get_db)):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Login failed: {str(e)}")
+
+@router.post("/reset-password")
+def reset_password(data: dict, db: Session = Depends(get_db)):
+    email = data.get("email")
+    new_password = data.get("password")
+    
+    if not email or not new_password:
+        raise HTTPException(status_code=400, detail="Email and new password are required")
+    
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User with this email not found")
+    
+    user.password = hash_password(new_password)
+    db.commit()
+    return {"message": "Password reset successfully"}

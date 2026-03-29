@@ -9,8 +9,8 @@ from app.utils.hash import hash_password, verify_password
 router = APIRouter(prefix="/users")
 @router.get("/")
 def get_all_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if current_user.role != "admin":
-        raise HTTPException(403, "Only admins can view all users")
+    if current_user.role.lower() not in ["admin", "bank"]:
+        raise HTTPException(403, "Only admins and banks can view all users")
     users = db.query(User).options(joinedload(User.organization)).all()
     return [
         {
@@ -61,7 +61,7 @@ def create_user(data: dict, current_user: User = Depends(get_current_user), db: 
 
 @router.get("/{user_id}")
 def get_user_detail(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if current_user.role != "admin" and current_user.id != user_id:
+    if current_user.role.lower() not in ["admin", "bank"] and current_user.id != user_id:
         raise HTTPException(403, "You do not have permission to view this user's details")
     
     user = db.query(User).options(joinedload(User.organization)).filter(User.id == user_id).first()

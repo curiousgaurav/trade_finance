@@ -5,6 +5,7 @@ import api from "../services/api";
 const Users = () => {
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
+  const [riskScores, setRiskScores] = useState({});
   const [organizations, setOrganizations] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({
@@ -15,14 +16,28 @@ const Users = () => {
     organization_id: ""
   });
 
-  const role = localStorage.getItem("role");
+  const role = (localStorage.getItem("role") || "").toLowerCase();
 
   useEffect(() => {
-    if (role === "admin") {
+    if (role === "admin" || role === "bank") {
       fetchUsers();
       fetchOrganizations();
+      fetchRiskScores();
     }
   }, [role]);
+
+  const fetchRiskScores = async () => {
+    try {
+      const response = await api.get("/api/analytics/risk-scores");
+      const scoresMap = {};
+      response.data.forEach(item => {
+        scoresMap[item.user_id] = item.score;
+      });
+      setRiskScores(scoresMap);
+    } catch (error) {
+      console.error("Error fetching risk scores:", error);
+    }
+  };
 
   const fetchUsers = async () => {
     try {
@@ -55,9 +70,21 @@ const Users = () => {
         organization_id: ""
       });
       fetchUsers();
+      fetchRiskScores();
     } catch (error) {
       console.error("Error adding user:", error);
     }
+  };
+
+  const renderStars = (score) => {
+    const stars = Math.round((score || 50) / 20); // 0-100 -> 0-5 stars
+    return (
+      <div className="flex gap-0.5" style={{ color: '#fbbf24' }}>
+        {[...Array(5)].map((_, i) => (
+          <span key={i} style={{ fontSize: '1.1rem', opacity: i < stars ? 1 : 0.2 }}>★</span>
+        ))}
+      </div>
+    );
   };
 
   return (
@@ -90,6 +117,8 @@ const Users = () => {
               <select className="input" value={formData.role} onChange={(e) => setFormData({...formData, role: e.target.value})}>
                 <option value="User">User</option>
                 <option value="admin">Admin</option>
+                <option value="bank">Bank</option>
+                <option value="auditor">Auditor</option>
               </select>
               <select className="input" value={formData.organization_id} onChange={(e) => setFormData({...formData, organization_id: e.target.value})} required>
                 <option value="">Select Organization</option>
@@ -109,6 +138,7 @@ const Users = () => {
                 <th>Name</th>
                 <th>Email</th>
                 <th>Organization</th>
+                <th>Trust Rating</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -129,6 +159,7 @@ const Users = () => {
                   </td>
                   <td>{user.email}</td>
                   <td>{user.organization || "Unknown"}</td>
+                  <td>{user.role?.toLowerCase() === 'user' ? renderStars(riskScores[user.id]) : <span style={{color: '#9ca3af', fontSize: '0.85rem'}}>N/A</span>}</td>
                   <td><span className="badge badge-verified">Active</span></td>
                 </tr>
               ))}

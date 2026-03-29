@@ -12,6 +12,7 @@ export default function Dashboard() {
   });
   const [recentDocs, setRecentDocs] = useState([]);
   const [analytics, setAnalytics] = useState(null);
+  const [riskScore, setRiskScore] = useState(null);
 
   useEffect(() => {
     const fetchUserInfo = async () => {
@@ -50,14 +51,25 @@ export default function Dashboard() {
       }
     };
 
+    const fetchRiskScore = async () => {
+      try {
+        const response = await API.get("/api/analytics/risk-score/me");
+        setRiskScore(response.data);
+      } catch (error) {
+        console.error("Failed to fetch risk score", error);
+      }
+    };
+
     fetchUserInfo();
     fetchRecentDocs();
     fetchAnalytics();
+    fetchRiskScore();
     
     // Poll for dynamic updates every 5 seconds
     const intervalId = setInterval(() => {
       fetchRecentDocs();
       fetchAnalytics();
+      fetchRiskScore();
     }, 5000);
     
     return () => clearInterval(intervalId);
@@ -114,6 +126,37 @@ export default function Dashboard() {
             {analytics?.metrics?.active_users || 0}
           </div>
         </div>
+
+        {userInfo.role?.toLowerCase() === 'user' && (
+        <div className="card glass-card stat-card" style={{ 
+          background: 'linear-gradient(135deg, #1e293b, #0f172a)', 
+          color: '#fff',
+          border: '1px solid rgba(255,255,255,0.1)' 
+        }}>
+          <div className="flex justify-between items-center mb-4">
+            <span className="stat-label" style={{ color: 'rgba(255,255,255,0.7)' }}>My Trust Rating</span>
+            <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-300">
+              <BarChart3 size={20} />
+            </div>
+          </div>
+          <div className="stat-value flex flex-col items-start gap-1">
+            <div className="flex gap-1" style={{ color: '#fbbf24' }}>
+              {[...Array(5)].map((_, i) => (
+                <span key={i} style={{ 
+                  fontSize: '1.25rem', 
+                  opacity: i < Math.round((riskScore?.score || 50) / 20) ? 1 : 0.2 
+                }}>★</span>
+              ))}
+            </div>
+            <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'rgba(255,255,255,0.5)', marginTop: '4px' }}>
+              {riskScore?.score?.toFixed(1) || "85.0"} / 100
+            </span>
+          </div>
+          <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.4)', marginTop: '8px', fontStyle: 'italic' }}>
+            {riskScore?.rationale || "Calculating your platform trustworthiness..."}
+          </div>
+        </div>
+        )}
       </div>
 
       <div className="section-grid" style={{alignItems: 'start'}}>

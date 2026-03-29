@@ -33,11 +33,15 @@ export default function Sidebar() {
   const navItems = [
     { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { path: "/organization", label: "Organizations", icon: Building2 },
-    { path: "/users", label: "Users", icon: Users },
+    ...(role === "admin" || role === "auditor" || role === "bank" ? [
+      { path: "/users", label: "Users", icon: Users },
+    ] : []),
     { path: "/documents", label: "Documents", icon: FileText },
     { path: "/transactions", label: "Transactions", icon: ArrowRightLeft },
-    { path: "/explorer", label: "Ledger Explorer", icon: Blocks },
-    ...(role === "admin" ? [{ path: "/analytics", label: "Analytics & Risk", icon: BarChart3 }] : []),
+    ...(role === "admin" || role === "auditor" || role === "bank" ? [
+      { path: "/explorer", label: "Ledger Explorer", icon: Blocks },
+    ] : []),
+    ...(role === "admin" || role === "auditor" || role === "bank" ? [{ path: "/analytics", label: "Analytics & Risk", icon: BarChart3 }] : []),
     { path: "/trade-data", label: "Trade Data", icon: Globe },
     ...(role === "auditor" || role === "admin" ? [{ path: "/integrity", label: "Integrity Checks", icon: ShieldAlert }] : []),
   ];

@@ -7,7 +7,7 @@ export default function Register(){
  const [name,setName] = useState("")
  const [email,setEmail] = useState("")
  const [password,setPassword] = useState("")
- const [role,setRole] = useState("bank")
+ const [role,setRole] = useState("user")
  const [orgName,setOrgName] = useState("")
  const [error, setError] = useState("")
  const [loading, setLoading] = useState(false)
@@ -85,17 +85,9 @@ export default function Register(){
           type="password" 
         />
 
-        <select 
-          className="input" 
-          style={{ marginBottom: '16px', padding: '12px' }} 
-          value={role} 
-          onChange={(e) => setRole(e.target.value)}
-        >
-          <option value="bank">Bank</option>
-          <option value="admin">Admin</option>
-          <option value="corporate">Corporate</option>
-          <option value="auditor">Auditor</option>
-        </select>
+        <div style={{ marginBottom: '16px', padding: '12px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '6px', fontSize: '0.85rem', color: '#15803d' }}>
+          ✓ You are registering as a <strong>User</strong>. Bank, auditor, and admin accounts are created by administrators only.
+        </div>
 
         <input 
           className="input" 

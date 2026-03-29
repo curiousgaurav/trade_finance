@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from typing import Optional
 from app.database import get_db
 from app.models.transaction import TradeTransaction
 from app.models.user import User
@@ -14,8 +15,8 @@ def create_transaction(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.id != data.buyer_id and current_user.id != data.seller_id:
-        raise HTTPException(status_code=403, detail="You must be the buyer or seller to create a transaction")
+    if current_user.role.lower() not in ["bank", "admin"] and current_user.id != data.buyer_id and current_user.id != data.seller_id:
+        raise HTTPException(status_code=403, detail="You must be the buyer, seller, bank or admin to create a transaction")
 
     transaction = TradeTransaction(
         buyer_id=data.buyer_id,
@@ -33,12 +34,20 @@ def create_transaction(
 
 @router.get("/")
 def get_transactions(
+    user_id: Optional[int] = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role.lower() in ["admin", "auditor"]:
-        transactions = db.query(TradeTransaction).all()
+    if current_user.role.lower() in ["admin", "auditor", "bank"]:
+        query = db.query(TradeTransaction)
+        if user_id:
+            query = query.filter(
+                (TradeTransaction.buyer_id == user_id) | 
+                (TradeTransaction.seller_id == user_id)
+            )
+        transactions = query.all()
     else:
+        # Standard users can only see their own transactions
         transactions = db.query(TradeTransaction).filter(
             (TradeTransaction.buyer_id == current_user.id) | 
             (TradeTransaction.seller_id == current_user.id)
@@ -57,7 +66,7 @@ def get_transaction(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if current_user.role.lower() not in ["admin", "auditor"] and current_user.id not in [tx.buyer_id, tx.seller_id]:
+    if current_user.role.lower() not in ["admin", "auditor", "bank"] and current_user.id not in [tx.buyer_id, tx.seller_id]:
         raise HTTPException(status_code=403, detail="Not authorized to view this transaction")
 
     return TradeTransactionSchema.from_orm(tx)
@@ -74,7 +83,7 @@ def update_transaction_status(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if current_user.id not in [tx.buyer_id, tx.seller_id] and current_user.role.lower() not in ["admin"]:
+    if current_user.role.lower() not in ["admin", "bank"]:
         raise HTTPException(status_code=403, detail="Not authorized to update this transaction")
 
     tx.status = data.status

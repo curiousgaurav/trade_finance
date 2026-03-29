@@ -28,19 +28,45 @@ dashboard_cache = TTLCache(maxsize=10, ttl=5)
 
 @router.get("/dashboard")
 async def get_dashboard_metrics(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if "dashboard_data" in dashboard_cache:
-        return dashboard_cache["dashboard_data"]
+    cache_key = f"dashboard_data_{current_user.id}_{current_user.role}"
+    if cache_key in dashboard_cache:
+        return dashboard_cache[cache_key]
+
+    user_role = current_user.role.lower()
+    is_admin_or_pro = user_role in ["admin", "auditor", "bank"]
 
     # Returns key metrics for the dashboard
-    total_transactions = db.query(TradeTransaction).count()
-    completed_transactions = db.query(TradeTransaction).filter(TradeTransaction.status == "completed").count()
-    total_volume = db.query(func.sum(TradeTransaction.amount)).scalar() or 0
-    total_documents = db.query(Document).count()
-    total_organizations = db.query(Organization).count()
-    active_users = db.query(User).count()
+    if is_admin_or_pro:
+        total_transactions = db.query(TradeTransaction).count()
+        completed_transactions = db.query(TradeTransaction).filter(TradeTransaction.status == "completed").count()
+        total_volume = db.query(func.sum(TradeTransaction.amount)).scalar() or 0
+        total_documents = db.query(Document).count()
+        total_organizations = db.query(Organization).count()
+        active_users = db.query(User).count()
+        
+        # Get recent events
+        recent_txs = db.query(TradeTransaction).order_by(TradeTransaction.created_at.desc()).limit(5).all()
+    else:
+        # Standard user view - strictly own data
+        total_transactions = db.query(TradeTransaction).filter(
+            (TradeTransaction.buyer_id == current_user.id) | (TradeTransaction.seller_id == current_user.id)
+        ).count()
+        completed_transactions = db.query(TradeTransaction).filter(
+            ((TradeTransaction.buyer_id == current_user.id) | (TradeTransaction.seller_id == current_user.id)) &
+            (TradeTransaction.status == "completed")
+        ).count()
+        total_volume = db.query(func.sum(TradeTransaction.amount)).filter(
+            (TradeTransaction.buyer_id == current_user.id) | (TradeTransaction.seller_id == current_user.id)
+        ).scalar() or 0
+        total_documents = db.query(Document).filter_by(owner_id=current_user.id).count()
+        total_organizations = 1 # Only see their own
+        active_users = db.query(User).filter_by(organization_id=current_user.organization_id).count() if current_user.organization_id else 1
+        
+        # Get recent events
+        recent_txs = db.query(TradeTransaction).filter(
+            (TradeTransaction.buyer_id == current_user.id) | (TradeTransaction.seller_id == current_user.id)
+        ).order_by(TradeTransaction.created_at.desc()).limit(5).all()
     
-    # Get recent events
-    recent_txs = db.query(TradeTransaction).order_by(TradeTransaction.created_at.desc()).limit(5).all()
     recent_events = []
     for tx in recent_txs:
         recent_events.append({
@@ -50,9 +76,13 @@ async def get_dashboard_metrics(db: Session = Depends(get_db), current_user: Use
             "created_at": tx.created_at.isoformat() if tx.created_at else None
         })
     
-    # Get recent trade volumes (Mocked for dashboard charts)
+    # Get recent trade volumes
     try:
-        recent_volumes = db.execute(text("SELECT date_trunc('day', created_at) as date, sum(amount) as volume FROM trade_transactions GROUP BY date_trunc('day', created_at) ORDER BY date DESC LIMIT 7")).fetchall()
+        if is_admin_or_pro:
+            recent_volumes = db.execute(text("SELECT date_trunc('day', created_at) as date, sum(amount) as volume FROM trade_transactions GROUP BY date_trunc('day', created_at) ORDER BY date DESC LIMIT 7")).fetchall()
+        else:
+            recent_volumes = db.execute(text(f"SELECT date_trunc('day', created_at) as date, sum(amount) as volume FROM trade_transactions WHERE buyer_id = {current_user.id} OR seller_id = {current_user.id} GROUP BY date_trunc('day', created_at) ORDER BY date DESC LIMIT 7")).fetchall()
+        
         volume_data = [{"date": str(v.date)[0:10], "volume": float(v.volume or 0)} for v in recent_volumes]
     except Exception as e:
         volume_data = []
@@ -74,7 +104,7 @@ async def get_dashboard_metrics(db: Session = Depends(get_db), current_user: Use
         "volume_chart": volume_data
     }
     
-    dashboard_cache["dashboard_data"] = dashboard_data
+    dashboard_cache[cache_key] = dashboard_data
     
     return dashboard_data
 
@@ -222,32 +252,26 @@ def _calculate_user_risk_score(user_id: int, db: Session) -> Dict[str, Any]:
     if not user:
         return {"score": 50.0, "rationale": "User not found."}
         
+    # Only calculate for the 'user' role
+    if user.role.lower() != "user":
+        return {"score": -1.0, "rationale": "Rating only applicable to standard users.", "id": -1}
+
     transactions_as_buyer = db.query(TradeTransaction).filter(TradeTransaction.buyer_id == user_id).all()
     transactions_as_seller = db.query(TradeTransaction).filter(TradeTransaction.seller_id == user_id).all()
     
-    total_tx = len(transactions_as_buyer) + len(transactions_as_seller)
+    all_tx = transactions_as_buyer + transactions_as_seller
+    completed = sum(1 for t in all_tx if t.status == 'completed')
+    disputed = sum(1 for t in all_tx if t.status == 'disputed')
     
-    # Deterministic external risk factor based on user ID to prevent random changes on refresh
-    # Provides a stable value between 0.8 and 1.2
-    external_risk_factor = 0.8 + ((user_id * 13) % 4) * 0.1
-    
-    base_score = 50.0
-    rationale = "No transaction history."
-    
-    if total_tx > 0:
-        completed = sum(1 for t in transactions_as_buyer + transactions_as_seller if t.status == 'completed')
-        disputed = sum(1 for t in transactions_as_buyer + transactions_as_seller if t.status == 'disputed')
-        
-        success_rate = completed / total_tx if total_tx > 0 else 0
-        
-        # Credit score style: higher is better
-        base_score = success_rate * 100 * external_risk_factor
-        
-        if disputed > 0:
-            base_score -= (disputed * 10)
-            
+    # Pure transaction-based score
+    if (completed + disputed) == 0:
+        base_score = 85.0 # Neutral starting score for new users
+        rationale = "No completed or disputed transactions yet."
+    else:
+        # Ratio of success (completed) vs failure (disputed)
+        base_score = (completed / (completed + disputed)) * 100
         base_score = max(0.0, min(100.0, float(base_score)))
-        rationale = f"Calculated based on {total_tx} transactions ({completed} completed, {disputed} disputed). External factor: {external_risk_factor:.2f}"
+        rationale = f"Calculated from {completed} completed and {disputed} disputed transactions."
         
     # Update or create
     risk_score = db.query(RiskScore).filter(RiskScore.user_id == user_id).first()
@@ -269,12 +293,14 @@ async def get_risk_scores(db: Session = Depends(get_db), current_user: User = De
     result = []
     
     for user in users:
-        # Avoid calculating for internal system if needed, but let's do all for now
-        # Skip system if needed, but here we want all counterparties
+        # Only include 'user' role in the list
+        if user.role.lower() != "user":
+            continue
+            
         score_data = _calculate_user_risk_score(user.id, db)
         
         result.append({
-            "id": score_data["id"],
+            "id": score_data.get("id"),
             "user_id": user.id,
             "user_name": user.name,
             "score": score_data["score"],
@@ -285,6 +311,10 @@ async def get_risk_scores(db: Session = Depends(get_db), current_user: User = De
     # Sort by score descending
     result.sort(key=lambda x: x["score"], reverse=True)
     return result
+
+@router.get("/risk-score/me")
+async def get_my_risk_score(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return _calculate_user_risk_score(current_user.id, db)
 
 @router.post("/calculate-risk/{user_id}")
 async def calculate_risk_score(user_id: int, db: Session = Depends(get_db)):

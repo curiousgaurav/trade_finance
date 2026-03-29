@@ -21,11 +21,13 @@ export default function TransactionDetail() {
   const [selectedStatus, setSelectedStatus] = useState("");
   const [message, setMessage] = useState("");
   const [linkedDocs, setLinkedDocs] = useState([]);
-  const role = localStorage.getItem("role") || "";
+  const [users, setUsers] = useState([]);
+  const role = (localStorage.getItem("role") || "").toLowerCase();
 
   useEffect(() => {
     fetchTransaction();
     fetchLinkedDocs();
+    fetchUsers();
   }, [id]);
 
   const fetchTransaction = async () => {
@@ -45,6 +47,15 @@ export default function TransactionDetail() {
       const res = await API.get("/documents/");
       const filtered = res.data.filter(doc => doc.transaction_id === parseInt(id));
       setLinkedDocs(filtered);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const res = await API.get("/users/");
+      setUsers(res.data);
     } catch (e) {
       console.error(e);
     }
@@ -70,7 +81,10 @@ export default function TransactionDetail() {
   const sc = statusConfig[tx.status] || statusConfig.pending;
   const StatusIcon = sc.icon;
   const currentUserId = parseInt(localStorage.getItem("userId"));
-  const canEdit = role.toLowerCase() === "admin" || currentUserId === tx.buyer_id || currentUserId === tx.seller_id;
+  const canEdit = role === "admin" || role === "bank" || currentUserId === tx.buyer_id || currentUserId === tx.seller_id;
+
+  const buyerName = users.find(u => u.id === tx.buyer_id)?.name || `User #${tx.buyer_id}`;
+  const sellerName = users.find(u => u.id === tx.seller_id)?.name || `User #${tx.seller_id}`;
 
   return (
     <div>
@@ -104,11 +118,11 @@ export default function TransactionDetail() {
           <div className="flex flex-col gap-4">
             <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f1f5f9", paddingBottom: 12 }}>
               <span style={{ color: "#6b7280", fontSize: "0.875rem" }}>Buyer</span>
-              <span style={{ fontWeight: 600, color: "#111827" }}>User #{tx.buyer_id}</span>
+              <span style={{ fontWeight: 600, color: "#111827" }}>{buyerName}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f1f5f9", paddingBottom: 12 }}>
               <span style={{ color: "#6b7280", fontSize: "0.875rem" }}>Seller</span>
-              <span style={{ fontWeight: 600, color: "#111827" }}>User #{tx.seller_id}</span>
+              <span style={{ fontWeight: 600, color: "#111827" }}>{sellerName}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f1f5f9", paddingBottom: 12 }}>
               <span style={{ color: "#6b7280", fontSize: "0.875rem" }}>Amount</span>
@@ -126,46 +140,48 @@ export default function TransactionDetail() {
         </div>
 
         {/* Status Update */}
-        <div className="card" style={{ margin: 0 }}>
-          <h3 style={{ fontWeight: 600, color: "#111827", marginBottom: 20, fontSize: "1rem" }}>Update Status</h3>
-          <p style={{ fontSize: "0.875rem", color: "#6b7280", marginBottom: 16 }}>Track the progress of this trade from pending to completion.</p>
+        {canEdit && (
+          <div className="card" style={{ margin: 0 }}>
+            <h3 style={{ fontWeight: 600, color: "#111827", marginBottom: 20, fontSize: "1rem" }}>Update Status</h3>
+            <p style={{ fontSize: "0.875rem", color: "#6b7280", marginBottom: 16 }}>Track the progress of this trade from pending to completion.</p>
 
-          {/* Status Flow Visual */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 24 }}>
-            {STATUS_OPTIONS.map((s, i) => {
-              const conf = statusConfig[s];
-              const isActive = tx.status === s;
-              const isPast = STATUS_OPTIONS.indexOf(tx.status) >= i;
-              return (
-                <React.Fragment key={s}>
-                  <div style={{
-                    padding: "4px 10px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 600,
-                    background: isActive ? conf.bg : isPast ? conf.bg : "#f3f4f6",
-                    color: isActive ? conf.color : isPast ? conf.color : "#9ca3af",
-                    border: isActive ? `2px solid ${conf.color}` : "2px solid transparent",
-                  }}>
-                    {conf.label}
-                  </div>
-                  {i < STATUS_OPTIONS.length - 1 && <div style={{ height: 2, flex: 1, background: isPast && i < STATUS_OPTIONS.indexOf(tx.status) ? "#1769e0" : "#e5e7eb" }} />}
-                </React.Fragment>
-              );
-            })}
-          </div>
+            {/* Status Flow Visual */}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 24 }}>
+              {STATUS_OPTIONS.map((s, i) => {
+                const conf = statusConfig[s];
+                const isActive = tx.status === s;
+                const isPast = STATUS_OPTIONS.indexOf(tx.status) >= i;
+                return (
+                  <React.Fragment key={s}>
+                    <div style={{
+                      padding: "4px 10px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 600,
+                      background: isActive ? conf.bg : isPast ? conf.bg : "#f3f4f6",
+                      color: isActive ? conf.color : isPast ? conf.color : "#9ca3af",
+                      border: isActive ? `2px solid ${conf.color}` : "2px solid transparent",
+                    }}>
+                      {conf.label}
+                    </div>
+                    {i < STATUS_OPTIONS.length - 1 && <div style={{ height: 2, flex: 1, background: isPast && i < STATUS_OPTIONS.indexOf(tx.status) ? "#1769e0" : "#e5e7eb" }} />}
+                  </React.Fragment>
+                );
+              })}
+            </div>
 
-          <div className="flex gap-3">
-            <select
-              className="input"
-              value={selectedStatus}
-              onChange={e => setSelectedStatus(e.target.value)}
-              style={{ padding: "10px 12px", flex: 1 }}
-            >
-              {STATUS_OPTIONS.map(s => <option key={s} value={s}>{statusConfig[s].label}</option>)}
-            </select>
-            <button className="btn-primary" onClick={handleStatusUpdate} disabled={updating || selectedStatus === tx.status}>
-              {updating ? "Updating..." : "Update"}
-            </button>
+            <div className="flex gap-3">
+              <select
+                className="input"
+                value={selectedStatus}
+                onChange={e => setSelectedStatus(e.target.value)}
+                style={{ padding: "10px 12px", flex: 1 }}
+              >
+                {STATUS_OPTIONS.map(s => <option key={s} value={s}>{statusConfig[s].label}</option>)}
+              </select>
+              <button className="btn-primary" onClick={handleStatusUpdate} disabled={updating || selectedStatus === tx.status}>
+                {updating ? "Updating..." : "Update"}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Linked Documents */}

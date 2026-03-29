@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.orm import Session
+from typing import Optional
 from app.database import get_db
 from app.models.document import Document, DocType
 from app.models.ledger_entry import LedgerEntry, LedgerAction
@@ -191,13 +192,18 @@ def verify_document(
 # ==============================
 @router.get("/")
 def get_documents(
+    user_id: Optional[int] = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
 
-    if current_user.role.lower() in ["admin", "auditor"]:
-        docs = db.query(Document).all()
+    if current_user.role.lower() in ["admin", "auditor", "bank"]:
+        query = db.query(Document)
+        if user_id:
+            query = query.filter_by(owner_id=user_id)
+        docs = query.all()
     else:
+        # Standard users only see their own
         docs = db.query(Document).filter_by(owner_id=current_user.id).all()
 
     result = []
@@ -230,7 +236,7 @@ def get_document(
     db: Session = Depends(get_db)
 ):
 
-    if current_user.role.lower() in ["admin", "auditor"]:
+    if current_user.role.lower() in ["admin", "auditor", "bank"]:
         doc = db.query(Document).filter_by(id=doc_id).first()
     else:
         doc = db.query(Document).filter_by(
@@ -258,7 +264,7 @@ def get_document_ledger(
     db: Session = Depends(get_db)
 ):
 
-    if current_user.role.lower() in ["admin", "auditor"]:
+    if current_user.role.lower() in ["admin", "auditor", "bank"]:
         doc = db.query(Document).filter_by(id=doc_id).first()
     else:
         doc = db.query(Document).filter_by(

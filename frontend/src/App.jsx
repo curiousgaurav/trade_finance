@@ -20,6 +20,14 @@ import Analytics from "./pages/Analytics";
 import TradeData from "./pages/TradeData";
 import Layout from "./components/Layout";
 
+const AnalyticsRoute = () => {
+  const role = localStorage.getItem("role")?.toLowerCase() || "";
+  if (["admin", "auditor", "bank"].includes(role)) {
+    return <Analytics />;
+  }
+  return <Navigate to="/dashboard" />;
+};
+
 function App() {
   return (
     <ThemeProvider>
@@ -43,7 +51,7 @@ function App() {
           <Route path="/integrity" element={<IntegrityAlerts />} />
           <Route 
             path="/analytics" 
-            element={localStorage.getItem("role")?.toLowerCase() === "admin" ? <Analytics /> : <Navigate to="/dashboard" />} 
+            element={<AnalyticsRoute />} 
           />
           <Route path="/trade-data" element={<TradeData />} />
         </Route>
